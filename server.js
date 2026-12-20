@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const crypto = require('crypto');
+const { trace } = require('@opentelemetry/api');
 const log = (level, event, extra = {}) =>
   console.log(JSON.stringify({ time: new Date().toISOString(), level, event, ...extra }));
 
@@ -28,11 +29,13 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   const start = Date.now();
   req.id = req.headers['x-request-id'] || crypto.randomUUID();
+  const span = trace.getActiveSpan();
+  req.traceId = span ? span.spanContext().traceId : undefined;
   res.setHeader('X-Request-Id', req.id);
   res.on('finish', () => {
     if (['/health', '/metrics'].includes(req.path)) return; // skip probe noise
     log(res.statusCode >= 500 ? 'error' : 'info', 'request', {
-      requestId: req.id, method: req.method, path: req.path,
+      requestId: req.id, traceId: req.traceId, method: req.method, path: req.path,
       status: res.statusCode, durationMs: Date.now() - start,
     });
   });
