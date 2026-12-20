@@ -40,3 +40,9 @@ test('curse endpoint curses the pet', async () => {
   const res = await request(app).post('/chaos/curse').send({ seconds: 1 });
   expect(res.body.cursed).toBe(true);
 });
+
+test('GET /metrics exposes prometheus metrics', async () => {
+  const res = await request(app).get('/metrics');
+  expect(res.status).toBe(200);
+  expect(res.text).toContain('pet_health');
+});

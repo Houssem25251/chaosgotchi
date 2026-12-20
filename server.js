@@ -5,12 +5,27 @@ const path = require('path');
 const app = express();
 app.use(express.json());
 
+const client = require('prom-client');
+client.collectDefaultMetrics();
+const httpDuration = new client.Histogram({
+  name: 'http_request_duration_seconds',
+  help: 'HTTP request duration in seconds',
+  labelNames: ['method', 'route', 'status'],
+  buckets: [0.05, 0.1, 0.25, 0.5, 1, 2, 5],
+});
+const curses = new client.Counter({ name: 'pet_curses_total', help: 'Times the pet was cursed' });
+
+app.use((req, res, next) => {
+  const end = httpDuration.startTimer();
+  res.on('finish', () => end({ method: req.method, route: req.route ? req.route.path : 'other', status: res.statusCode }));
+  next();
+});
+
 let cursedUntil = 0;
 const isCursed = () => Date.now() < cursedUntil;
 
 app.use((req, res, next) => {
-  if (!isCursed() || req.path === '/health' || req.path.startsWith('/chaos')) return next();
-  setTimeout(() => {
+  if (!isCursed() || ['/health', '/metrics'].includes(req.path) || req.path.startsWith('/chaos')) return next();  setTimeout(() => {
     if (Math.random() < 0.3) return res.status(500).json({ error: 'the pet is cursed' });
     next();
   }, Math.floor(Math.random() * 2000));
@@ -30,6 +45,11 @@ const pet = {
 };
 
 const clamp = (n) => Math.max(0, Math.min(100, n));
+
+for (const [name, key] of [['health', 'health'], ['hunger', 'hunger'], ['happiness', 'happiness']]) {
+  new client.Gauge({ name: `pet_${name}`, help: `Pet ${name} (0-100)`, collect() { this.set(pet[key]); } });
+}
+new client.Gauge({ name: 'pet_generation', help: 'Which life the pet is on', collect() { this.set(generation); } });
 
 function die(cause) {
   console.log(JSON.stringify({ event: 'pet_died', name: pet.name, generation, cause }));
@@ -64,6 +84,11 @@ app.post('/chaos/curse', (req, res) => {
   cursedUntil = Date.now() + seconds * 1000;
   console.log(JSON.stringify({ event: 'pet_cursed', seconds }));
   res.json({ cursed: true, seconds });
+});
+
+app.get('/metrics', async (req, res) => {
+  res.set('Content-Type', client.register.contentType);
+  res.send(await client.register.metrics());
 });
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
