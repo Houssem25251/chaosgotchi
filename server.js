@@ -2,6 +2,10 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 
+const crypto = require('crypto');
+const log = (level, event, extra = {}) =>
+  console.log(JSON.stringify({ time: new Date().toISOString(), level, event, ...extra }));
+
 const app = express();
 app.use(express.json());
 
@@ -18,6 +22,20 @@ const curses = new client.Counter({ name: 'pet_curses_total', help: 'Times the p
 app.use((req, res, next) => {
   const end = httpDuration.startTimer();
   res.on('finish', () => end({ method: req.method, route: req.route ? req.route.path : 'other', status: res.statusCode }));
+  next();
+});
+
+app.use((req, res, next) => {
+  const start = Date.now();
+  req.id = req.headers['x-request-id'] || crypto.randomUUID();
+  res.setHeader('X-Request-Id', req.id);
+  res.on('finish', () => {
+    if (['/health', '/metrics'].includes(req.path)) return; // skip probe noise
+    log(res.statusCode >= 500 ? 'error' : 'info', 'request', {
+      requestId: req.id, method: req.method, path: req.path,
+      status: res.statusCode, durationMs: Date.now() - start,
+    });
+  });
   next();
 });
 
@@ -52,7 +70,7 @@ for (const [name, key] of [['health', 'health'], ['hunger', 'hunger'], ['happine
 new client.Gauge({ name: 'pet_generation', help: 'Which life the pet is on', collect() { this.set(generation); } });
 
 function die(cause) {
-  console.log(JSON.stringify({ event: 'pet_died', name: pet.name, generation, cause }));
+  log('error', 'pet_died', { name: pet.name, generation, cause });
   process.exit(1); 
 }
 
@@ -82,7 +100,7 @@ app.post('/pet/play', (req, res) => {
 app.post('/chaos/curse', (req, res) => {
   const seconds = Math.min(parseInt((req.body || {}).seconds, 10) || 30, 300);
   cursedUntil = Date.now() + seconds * 1000;
-  console.log(JSON.stringify({ event: 'pet_cursed', seconds }));
+ log('warn', 'pet_cursed', { seconds });
   res.json({ cursed: true, seconds });
 });
 
@@ -93,10 +111,16 @@ app.get('/metrics', async (req, res) => {
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
+app.use((err, req, res, next) => {
+  const status = err.status || 500;
+  log(status >= 500 ? 'error' : 'warn', 'unhandled_error', { requestId: req.id, path: req.path, message: err.message });
+  res.status(status).json({ error: status >= 500 ? 'internal error' : err.message });
+});
+
 if (require.main === module) {
   const port = process.env.PORT || 3000;
   setInterval(tick, parseInt(process.env.TICK_MS, 10) || 1000);
-  app.listen(port, () => console.log(JSON.stringify({ event: 'started', name: pet.name, generation, port })));
+  app.listen(port, () => log('info', 'started', { name: pet.name, generation, port }));
 }
 
 module.exports = { app, pet, tick };
