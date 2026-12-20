@@ -1,0 +1,13 @@
+services:
+  chaosgotchi:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PET_NAME: Blob
+    volumes:
+      - pet-data:/data
+    restart: unless-stopped
+
+volumes:
+  pet-data:

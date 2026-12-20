@@ -1,0 +1,5 @@
+node_modules
+.git
+generation.txt
+*.test.js
+README.md
