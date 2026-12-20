@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chaosgotchi
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chaosgotchi
+  template:
+    metadata:
+      labels:
+        app: chaosgotchi
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3000"
+        prometheus.io/path: /metrics
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+      containers:
+        - name: chaosgotchi
+          image: houssem252525/chaosgotchi:latest
+          ports:
+            - containerPort: 3000
+          env:
+            - name: PET_NAME
+              value: Blob
+          volumeMounts:
+            - name: pet-data
+              mountPath: /data
+          readinessProbe:
+            httpGet: { path: /health, port: 3000 }
+            initialDelaySeconds: 3
+          livenessProbe:
+            httpGet: { path: /health, port: 3000 }
+            initialDelaySeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 192Mi }
+      volumes:
+        - name: pet-data
+          emptyDir: {}
